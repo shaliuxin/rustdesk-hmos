@@ -104,3 +104,4 @@ build-*.log
 .tmp-shot/
 ohos-app/hap9_check.so
 *.jpeg
+flutter/*.sh
