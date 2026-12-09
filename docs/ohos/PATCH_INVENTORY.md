@@ -65,6 +65,11 @@
    **复用上游的移动端分支**（`clipboard.rs` 的 "android 侧" 实为"移动端侧"，走 platform 层纯文本读写），
    删掉了 4 个 shim 目录。
 2. **`[patch]` 的版本必须与 `Cargo.lock` 逐位一致**，否则报 `patch ... was not used in the crate graph`。
+   **submodule 升级也要查 feature**：1.5.5 的 `hbb_common` 给 `tungstenite` / `tokio-tungstenite`
+   加了 `native-tls` feature，直接拉进 `native-tls → openssl-sys`（OHOS 无 OpenSSL 后端），
+   编译到 `openssl-sys` 报 `The system library openssl was not found`。修法不是改上游 submodule，
+   而是在 `apply-mobile-cfg.py` 的 `PATCHES` 表里精确摘掉这两个 feature（保留两个 rustls feature），
+   这是唯一不改上游源码、也不动根 `Cargo.toml` patch 结构的落点。
 3. **`message_proto` 由 `base` crate 生成**，`hbb_common` 里没有（`hbb_common::message_proto` 报 E0432）。
 
 ## 五、升级检查表（每次 merge 上游后逐项确认）

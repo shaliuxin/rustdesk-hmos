@@ -111,6 +111,21 @@ pub mod ui;""",
         '#[cfg(target_os = "linux")]\npub use x11;',
         '#[cfg(all(target_os = "linux", not(target_env = "ohos")))]\npub use x11;',
     ),
+    # --- 上游 1.5.5 的 hbb_common 给 tungstenite / tokio-tungstenite 加了 native-tls
+    #     feature，会拉进 native-tls -> openssl-sys（OHOS 无 OpenSSL 后端，vendored
+    #     也要 perl + 定制 Configure）。根 Cargo.toml 的 [patch.crates-io] 已把
+    #     tokio-native-tls 换成 rustls 实现，这里再摘掉 tungstenite 的 native-tls
+    #     feature，使 openssl-sys 彻底不进 OHOS 依赖图。rustls 两个 feature 保留。 ---
+    (
+        "libs/hbb_common/Cargo.toml",
+        'tokio-tungstenite = { git = "https://github.com/rustdesk-org/tokio-tungstenite", rev = "c241b11b03de4881faf1ecd2fe6e867c92f3013b", version = "0.29", features = ["native-tls", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }',
+        'tokio-tungstenite = { git = "https://github.com/rustdesk-org/tokio-tungstenite", rev = "c241b11b03de4881faf1ecd2fe6e867c92f3013b", version = "0.29", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }',
+    ),
+    (
+        "libs/hbb_common/Cargo.toml",
+        'tungstenite = { version = "0.29", features = ["native-tls", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }',
+        'tungstenite = { version = "0.29", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }',
+    ),
     # --- Connector::NativeTls：该变体只在 tokio-tungstenite 的 native-tls feature 下存在，
     #     而该 feature 会引入 native-tls -> openssl-sys（OHOS 无法交叉编译），
     #     故已在 libs/hbb_common/Cargo.toml 里摘掉该 feature。
@@ -182,7 +197,7 @@ fn get_keyboard_mode() -> String {""",
     # 上游这行 import 把 DEVICE_NAME 和 start_channel 写在一起，鸿蒙只需要前者。
     (
         "src/server/connection.rs",
-        '#[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]\nuse crate::{common::DEVICE_NAME, flutter::connection_manager::start_channel};',
+        '#[cfg(any(target_os = "android", target_os = "ios"))]\nuse crate::{common::DEVICE_NAME, flutter::connection_manager::start_channel};',
         '#[cfg(any(target_os = "android", target_os = "ios", target_env = "ohos"))]\nuse crate::common::DEVICE_NAME;\n#[cfg(target_os = "android")]\nuse crate::flutter::connection_manager::start_channel;',
     ),
     # --- ipc.rs：终端会话数走 pty（terminal_service），鸿蒙无终端功能 ---
@@ -339,6 +354,23 @@ use crate::platform::WallPaperRemover;""",
         '    #[cfg(any(target_os = "linux", target_os = "macos"))]\n    fn fill_terminal_user_token(',
         '    #[cfg(all(\n        any(target_os = "linux", target_os = "macos"),\n        not(target_env = "ohos")\n    ))]\n    fn fill_terminal_user_token(',
     ),
+    # --- 1.5.5 新增 linux_terminal：桌面 linux 专属（依赖 platform::linux::terminal），
+    #     OHOS 上 platform::linux 是 compat 空壳，必须走「非 linux」的移动端分支。 ---
+    (
+        "src/server/connection.rs",
+        '#[cfg(target_os = "linux")]\nmod linux_terminal;',
+        '#[cfg(all(target_os = "linux", not(target_env = "ohos")))]\nmod linux_terminal;',
+    ),
+    (
+        "src/server/connection.rs",
+        '        #[cfg(not(target_os = "linux"))]\n        let terminal_login_error = {',
+        '        #[cfg(any(not(target_os = "linux"), target_env = "ohos"))]\n        let terminal_login_error = {',
+    ),
+    (
+        "src/server/connection.rs",
+        '            #[cfg(not(target_os = "linux"))]\n            let terminal_login_error = {',
+        '            #[cfg(any(not(target_os = "linux"), target_env = "ohos"))]\n            let terminal_login_error = {',
+    ),
     # --- hbbs_http：reqwest 的 native-tls ---
     # 鸿蒙构建里 reqwest 只启用 rustls（系统没有 OpenSSL），
     # `use_native_tls()` 方法因此不存在。TlsType::NativeTls 在鸿蒙上降级到
@@ -381,15 +413,18 @@ use crate::platform::WallPaperRemover;""",
 # 成对出现、同一谓词重复十几次的文件，逐条写补丁既啰嗦又容易漏；改成整文件正则。
 # 替换后的文本不再包含原谓词，因此同样幂等。
 FILE_RULES: list[tuple[str, str, str]] = [
+    # 1.5.5 起上游把 macOS 摄像头纳入同一谓词，顺序变成 windows, linux, macos；
+    # 1.5.3 的两条旧正则已不能匹配，这里改为一次处理「linux 后面可跟 macos」的两种写法。
+    # 注意：替换结果不能再含原谓词，否则 --check 会误判「未施加」，故用不含 windows 开头的字面串。
     (
         "libs/scrap/src/common/camera.rs",
-        r'not\(any\(target_os = "windows", target_os = "linux"\)\)',
-        'not(any(target_os = "windows", all(target_os = "linux", not(target_env = "ohos"))))',
+        r'not\(any\(target_os = "windows", target_os = "linux", target_os = "macos"\)\)',
+        'not(any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos"))))',
     ),
     (
         "libs/scrap/src/common/camera.rs",
-        r'any\(target_os = "windows", target_os = "linux"\)',
-        'any(target_os = "windows", all(target_os = "linux", not(target_env = "ohos")))',
+        r'any\(target_os = "windows", target_os = "linux", target_os = "macos"\)',
+        'any(target_os = "windows", target_os = "macos", all(target_os = "linux", not(target_env = "ohos")))',
     ),
     # 这两个文件里的 `#[cfg(target_os = "linux")]` 全部是 X11/Wayland 专属路径
     # （is_x11、wayland 快照、uinput 坐标换算），OHOS 一概不适用。
@@ -397,6 +432,13 @@ FILE_RULES: list[tuple[str, str, str]] = [
         "src/server/display_service.rs",
         r'#\[cfg\(target_os = "linux"\)\]',
         '#[cfg(all(target_os = "linux", not(target_env = "ohos")))]',
+    ),
+    # 1.5.5 新增的 delay_ms 分支：OHOS 不属于桌面 linux，必须走 0 那一支，
+    # 否则 `let delay_ms` 两个分支都不生效（linux 分支被上面的规则排除）。
+    (
+        "src/server/display_service.rs",
+        r'#\[cfg\(not\(target_os = "linux"\)\)\]\n    let delay_ms = 0;',
+        '#[cfg(any(not(target_os = "linux"), target_env = "ohos"))]\n    let delay_ms = 0;',
     ),
     (
         "src/server/video_service.rs",
